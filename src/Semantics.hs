@@ -230,7 +230,7 @@ atTen = (LaConst 10, [BinOpL LaMinus (LaBinOp LaPlus (LaConst 2) (LaConst 3))])
 -- Составьте ответ для произвольных чисел, используя только конструкторы.
 
 atLastOperand :: Int -> Int -> Int -> (LaExpr, K)
-atLastOperand = todo "1.1 atLastOperand"
+atLastOperand x y z = (LaConst z, [BinOpR LaPlus (LaNum y), BinOpR LaMinus (LaNum x)])
 
 
 -- 1.2. Напишите три перехода для бинарной операции. enterBinOp получает
@@ -241,13 +241,13 @@ atLastOperand = todo "1.1 atLastOperand"
 -- Для самой арифметики дана evalLaBinOp. Начните с 10 - (2 + 3).
 
 enterBinOp :: RuntimeState => LaBinOp -> LaExpr -> LaExpr -> K -> LaValue
-enterBinOp = todo "1.2 enterBinOp"
+enterBinOp op l r k = evalLaExpr l (BinOpL op r : k)
 
 afterLeft :: RuntimeState => LaBinOp -> LaExpr -> K -> LaValue -> LaValue
-afterLeft = todo "1.2 afterLeft"
+afterLeft op r k lv = evalLaExpr r (BinOpR op lv : k)
 
 afterRight :: RuntimeState => LaBinOp -> LaValue -> K -> LaValue -> LaValue
-afterRight = todo "1.2 afterRight"
+afterRight op lv k rv = k `appK` evalLaBinOp op lv rv
 
 
 -- 1.3. Реализуйте переход для yield. Значение уже вычислено. В стеке
@@ -256,8 +256,10 @@ afterRight = todo "1.2 afterRight"
 -- же окружением и с той же границей. Вызывающий next сейчас получает value.
 -- gen, next, исчерпание и возврат в окружение вызывающего кода уже даны.
 
-yieldValue :: RuntimeState => LaValue -> K -> LaValue
-yieldValue = todo "1.3 yieldValue"
+yieldValue :: (RuntimeState) => LaValue -> K -> LaValue
+yieldValue v k =
+  let (genK, addr, k') = splitGenerator k
+   in withUpdate addr (LaGenerator ?env $ genK ++ [StopGen addr]) (k' `appK` v)
 
 
 -- 2.1. Вызов замыкания. Функция и аргумент уже вычислены. Получите тело,
