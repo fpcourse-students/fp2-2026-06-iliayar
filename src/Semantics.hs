@@ -267,8 +267,13 @@ yieldValue v k =
 -- параметр с аргументом. После тела вызывающий код должен снова увидеть
 -- свои переменные. Посмотрите на готовый переход для фрейма SetEnv.
 
-applyClosure :: RuntimeState => LaValue -> LaValue -> K -> LaValue
-applyClosure = todo "2.1 applyClosure"
+applyClosure :: (RuntimeState) => LaValue -> LaValue -> K -> LaValue
+applyClosure (LaClosure env' name body) value k =
+  let k' = SetEnv ?env : k
+   in withEnv env' $
+        withEnvUpdate (Map.insert name value) $
+          evalLaExpr body k'
+applyClosure clo _ _ = error $ "TYPE_ERROR: Expected closure, got " <> show clo
 
 
 -- 2.2. Выполните break и continue в теле ближайшего while. Оба пропускают
@@ -276,8 +281,21 @@ applyClosure = todo "2.1 applyClosure"
 -- RepeatLoop заново проверяет условие. Границу тела отмечает WhileBody.
 -- Рассматриваем переходы внутри тела цикла той же функции и генератора.
 
-jumpLoop :: RuntimeState => LoopJump -> K -> LaValue
-jumpLoop = todo "2.2 jumpLoop"
+splitWhile :: K -> (K, LaExpr, LaExpr, K)
+splitWhile k = case List.break isStop k of
+  (inside, WhileBody cond body : outside) -> (inside, cond, body, outside)
+  _ -> error "jumpLoop outside of loop"
+  where
+    isStop WhileBody{} = True
+    isStop _ = False
+
+jumpLoop :: (RuntimeState) => LoopJump -> K -> LaValue
+jumpLoop LeaveLoop k =
+  let (_, _, _, k') = splitWhile k
+   in k' `appK` LaUnitValue
+jumpLoop RepeatLoop k =
+  let (_, cond, body, k') = splitWhile k
+   in evalLaExpr cond $ WhileBody cond body : k'
 
 
 -- 2.3. Обобщите разрез по границе. Распознаватель возвращает Just x для
@@ -286,7 +304,13 @@ jumpLoop = todo "2.2 jumpLoop"
 -- порядок обеих частей. Если границы нет, верните Nothing.
 
 splitWith :: (Frame -> Maybe a) -> K -> Maybe (K, a, K)
-splitWith = todo "2.3 splitWith"
+splitWith p k = case List.break isStop k of
+  (inside, f : outside) -> Just (inside, maybe (error "unreachable") id $ p f, outside)
+  _ -> Nothing
+  where
+    isStop f = case p f of
+      Nothing -> False
+      Just _ -> True
 
 
 -- 3.1. Реализуйте кооперативный планировщик. spawnTask ставит родителя
@@ -297,11 +321,21 @@ splitWith = todo "2.3 splitWith"
 -- передав unit в точку остановки. Куча общая. При завершении корутины
 -- appK уже вызывает resumeTask; последняя завершившаяся даёт ответ eval.
 
-spawnTask :: RuntimeState => LaExpr -> K -> LaValue
-spawnTask = todo "3.1 spawnTask"
+spawnTask :: (RuntimeState) => LaExpr -> K -> LaValue
+spawnTask coro k =
+  let ?scheduler = ?scheduler ++ [Coroutine ?env k]
+   in evalLaExpr coro []
 
-suspendTask :: RuntimeState => K -> LaValue
-suspendTask = todo "3.1 suspendTask"
+suspendTask :: (RuntimeState) => K -> LaValue
+suspendTask k = case ?scheduler of
+  Coroutine env k' : coros ->
+    let ?scheduler = coros ++ [Coroutine ?env k]
+        ?env = env
+     in k' `appK` LaUnitValue
+  [] -> k `appK` LaUnitValue
 
-resumeTask :: RuntimeState => Coroutine -> [Coroutine] -> LaValue
-resumeTask = todo "3.1 resumeTask"
+resumeTask :: (RuntimeState) => Coroutine -> [Coroutine] -> LaValue
+resumeTask (Coroutine env k) coros =
+  let ?scheduler = coros
+      ?env = env
+   in k `appK` LaUnitValue
